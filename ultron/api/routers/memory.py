@@ -12,18 +12,22 @@ from ultron.api.schemas import (
 
 router = APIRouter(tags=["memory"])
 
+# Handlers are sync ``def`` on purpose: they call the LLM and embedding model,
+# so FastAPI must run them in its threadpool (see server_state.write_lock).
+
 
 @router.post("/memory/upload")
-async def upload_memory(request: UploadMemoryRequest):
+def upload_memory(request: UploadMemoryRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
-    record = u.upload_memory(
-        content=request.content,
-        context=request.context,
-        resolution=request.resolution,
-        tags=request.tags,
-    )
+    with server_state.write_lock:
+        record = u.upload_memory(
+            content=request.content,
+            context=request.context,
+            resolution=request.resolution,
+            tags=request.tags,
+        )
     return {
         "success": True,
         "data": {
@@ -37,7 +41,7 @@ async def upload_memory(request: UploadMemoryRequest):
 
 
 @router.post("/memory/search")
-async def search_memory(request: SearchMemoryRequest):
+def search_memory(request: SearchMemoryRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
@@ -55,7 +59,7 @@ async def search_memory(request: SearchMemoryRequest):
 
 
 @router.post("/memory/details")
-async def get_memory_details(request: MemoryDetailsRequest):
+def get_memory_details(request: MemoryDetailsRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
@@ -68,7 +72,7 @@ async def get_memory_details(request: MemoryDetailsRequest):
 
 
 @router.get("/memory/stats")
-async def get_memory_stats():
+def get_memory_stats():
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
@@ -76,23 +80,25 @@ async def get_memory_stats():
 
 
 @router.post("/ingest")
-async def ingest(request: IngestRequest):
+def ingest(request: IngestRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
-    result = u.ingest(
-        paths=request.paths,
-        agent_id=request.agent_id,
-    )
+    with server_state.write_lock:
+        result = u.ingest(
+            paths=request.paths,
+            agent_id=request.agent_id,
+        )
     return {"success": result.get("successful", 0) > 0, "data": result}
 
 
 @router.post("/ingest/text")
-async def ingest_text(request: IngestTextRequest):
+def ingest_text(request: IngestTextRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
-    result = u.ingest_text(
-        text=request.text,
-    )
+    with server_state.write_lock:
+        result = u.ingest_text(
+            text=request.text,
+        )
     return {"success": result.get("success", False), "data": result}

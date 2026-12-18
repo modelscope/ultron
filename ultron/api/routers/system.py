@@ -23,7 +23,7 @@ async def health():
 
 
 @router.get("/stats")
-async def get_stats():
+def get_stats():  # sync: queries SQLite, so it runs in the threadpool
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")

@@ -1,6 +1,7 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
 import importlib.util
 import os
+import threading
 from http import HTTPStatus
 from typing import List, Union
 
@@ -49,6 +50,10 @@ class EmbeddingService:
         env_dim = os.environ.get("ULTRON_EMBEDDING_DIMENSION", "").strip()
         self._dimension = int(env_dim) if env_dim else int(embedding_dimension_hint)
         self._local_model = None
+        # API routes run in a threadpool; the Hugging Face tokenizer behind a local
+        # sentence-transformers model is not safe to call from two threads at once
+        # ("Already borrowed"), so local encodes are serialized. They take milliseconds.
+        self._local_lock = threading.Lock()
         self._base_url = (base_url or "").strip()
         self._api_key = (api_key or "").strip()
         self._openai_client = None
@@ -193,12 +198,16 @@ class EmbeddingService:
             )
         return rows
 
+    def _encode_local(self, texts: List[str]):
+        assert self._local_model is not None
+        with self._local_lock:
+            return self._local_model.encode(texts, convert_to_numpy=False)
+
     def embed_text(self, text: str) -> List[float]:
         if not text or not text.strip():
             raise ValueError("cannot embed empty text")
         if self._backend == "local":
-            assert self._local_model is not None
-            rows = self._local_model.encode([text], convert_to_numpy=False)
+            rows = self._encode_local([text])
             if not rows:
                 raise RuntimeError("local embedding model returned no vectors")
             vec = [float(x) for x in rows[0]]
@@ -219,8 +228,7 @@ class EmbeddingService:
         if not cleaned:
             return []
         if self._backend == "local":
-            assert self._local_model is not None
-            rows = self._local_model.encode(cleaned, convert_to_numpy=False)
+            rows = self._encode_local(cleaned)
             out = [[float(x) for x in row] for row in rows]
             if out:
                 self._dimension = len(out[0])
