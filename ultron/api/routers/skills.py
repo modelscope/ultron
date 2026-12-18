@@ -10,9 +10,12 @@ from ultron.api.schemas import (
 
 router = APIRouter(tags=["skills"])
 
+# Handlers are sync ``def`` on purpose: they call the embedding model and touch
+# disk, so FastAPI must run them in its threadpool (see server_state.write_lock).
+
 
 @router.post("/skills/search")
-async def search_skills(request: SearchSkillsRequest):
+def search_skills(request: SearchSkillsRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
@@ -39,7 +42,7 @@ async def search_skills(request: SearchSkillsRequest):
 
 
 @router.get("/skills")
-async def list_skills():
+def list_skills():
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
@@ -48,23 +51,25 @@ async def list_skills():
 
 
 @router.post("/skills/upload")
-async def upload_skills(request: UploadSkillsRequest):
+def upload_skills(request: UploadSkillsRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
-    result = u.upload_skills(
-        paths=request.paths,
-    )
+    with server_state.write_lock:
+        result = u.upload_skills(
+            paths=request.paths,
+        )
     return {"success": result.get("successful", 0) > 0, "data": result}
 
 
 @router.post("/skills/install")
-async def install_skill(request: InstallSkillRequest):
+def install_skill(request: InstallSkillRequest):
     u = server_state.ultron
     if u is None:
         raise RuntimeError("Server not initialized")
-    result = u.install_skill_to(
-        full_name=request.full_name,
-        target_dir=request.target_dir,
-    )
+    with server_state.write_lock:
+        result = u.install_skill_to(
+            full_name=request.full_name,
+            target_dir=request.target_dir,
+        )
     return result
