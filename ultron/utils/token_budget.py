@@ -80,7 +80,9 @@ def truncate_text_to_token_limit(
     # Reserve token budget for the ellipsis marker
     ellipsis = "…"
     ellipsis_cost = count_tokens(ellipsis)
-    effective_max = max(1, max_tokens - ellipsis_cost)
+    if ellipsis_cost >= max_tokens:
+        return ellipsis if ellipsis_cost == max_tokens else ""
+    effective_max = max_tokens - ellipsis_cost
 
     lo, hi = 0, len(text)
     best = 0
@@ -97,6 +99,9 @@ def truncate_text_to_token_limit(
     best = _snap_to_sentence_boundary(text, best)
     result = text[:best].rstrip()
     if result and len(result) < len(text):
+        # Tokenization can change at the boundary with the marker.
+        while result and count_tokens(result + ellipsis) > max_tokens:
+            result = result[:-1].rstrip()
         result += ellipsis
     return result
 
@@ -123,7 +128,8 @@ def join_messages_lines_within_token_budget(
         if not body:
             continue
         line = f"[{role}]: {body}"
-        line_tokens = count_tokens(line)
+        separator = "\n" if lines else ""
+        line_tokens = count_tokens(separator + line)
         if line_tokens <= max_tokens - used:
             lines.append(line)
             used += line_tokens
@@ -132,7 +138,7 @@ def join_messages_lines_within_token_budget(
         if remaining <= 0:
             break
         prefix = f"[{role}]: "
-        p_tokens = count_tokens(prefix)
+        p_tokens = count_tokens(separator + prefix)
         if p_tokens >= remaining:
             break
         body_budget = remaining - p_tokens
@@ -141,7 +147,8 @@ def join_messages_lines_within_token_budget(
             lines.append(prefix + body)
         break
 
-    return "\n".join(lines)
+    # Check the actual serialized prompt once, including token merges across lines.
+    return truncate_text_to_token_limit("\n".join(lines), max_tokens, count_tokens)
 
 
 def join_messages_full_text(

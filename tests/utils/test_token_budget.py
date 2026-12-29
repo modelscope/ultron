@@ -34,6 +34,14 @@ class TestTruncateText(unittest.TestCase):
     def test_negative_max_tokens_returns_empty(self):
         self.assertEqual(truncate_text_to_token_limit("hello", -5, _char_tokens), "")
 
+    def test_marker_cannot_overrun_a_tiny_budget(self):
+        self.assertLessEqual(len(truncate_text_to_token_limit("abc", 1, len)), 1)
+
+        def byte_count(text):
+            return len(text.encode("utf-8"))
+
+        self.assertLessEqual(byte_count(truncate_text_to_token_limit("abc", 2, byte_count)), 2)
+
     def test_exact_fit_no_ellipsis(self):
         text = "hello"
         out = truncate_text_to_token_limit(text, 5, _char_tokens)
@@ -65,6 +73,15 @@ class TestJoinMessages(unittest.TestCase):
         s = join_messages_full_text(msgs)
         self.assertIn("[user]: hi", s)
         self.assertIn("[assistant]: yo", s)
+
+    def test_budget_includes_separators(self):
+        msgs = [{"role": "user", "content": "abc"}] * 3
+        full = join_messages_full_text(msgs)
+        for limit in range(1, len(full) + 1):
+            with self.subTest(limit=limit):
+                shortened = join_messages_lines_within_token_budget(msgs, limit, len)
+                self.assertLessEqual(len(shortened), limit)
+        self.assertEqual(join_messages_lines_within_token_budget(msgs, len(full), len), full)
 
     def test_budget_stops(self):
         msgs = [
